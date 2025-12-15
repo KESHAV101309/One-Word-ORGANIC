@@ -1,0 +1,824 @@
+/*
+ONE-WORD ORGANIC - Single-file React app (App.jsx)
+Fully rewritten and stabilized version.
+- Ensures product data is well-formed
+- Adds missing components (Cart, PrivacyPolicy, ReturnPolicy, TermsOfService)
+- Razorpay integration points remain guarded
+- Orders persisted to localStorage
+- Header dropdown z-index fixed
+- Defensive checks added to avoid runtime errors
+*/
+
+import React, { useState, useMemo, useEffect } from 'react';
+
+// --- Product data (consistent structure) ---
+const productsOfMonth = [
+  {
+    id: 1,
+    title: 'Date Bites - No Added Sugar',
+    priceFrom: 345,
+    mrp: 400,
+    save: 55,
+    image: '/images/date-bites-classic.png',
+    images: ['/images/date-bites-classic.png', '/images/date-bites-1.png', '/images/date-bites-2.png']
+  },
+  {
+    id: 2,
+    title: 'Date Bites Dark Choco Orange',
+    priceFrom: 375,
+    mrp: 430,
+    save: 55,
+    image: '/images/date-bites-dark.png',
+    images: ['/images/date-bites-dark.png']
+  },
+  {
+    id: 3,
+    title: 'Date Bites - All Flavours Pack',
+    priceFrom: 979,
+    mrp: 1200,
+    save: 221,
+    image: '/images/date-bites-pack.png',
+    images: ['/images/date-bites-pack.png']
+  }
+];
+
+const newLaunches = [
+  {
+    id: 11,
+    title: 'Tropical Savoury Snack Mix (150g)',
+    priceFrom: 259,
+    mrp: 299,
+    save: 40,
+    image: '/images/tropical-savoury.png',
+    images: ['/images/tropical-savoury.png']
+  },
+  {
+    id: 12,
+    title: 'Peri Peri Snack Mix',
+    priceFrom: 459,
+    mrp: 499,
+    save: 40,
+    image: '/images/peri-peri.png',
+    images: ['/images/peri-peri.png']
+  }
+];
+
+const healthySnacking = [
+  {
+    id: 21,
+    title: '5-in-1 Seed Mix (200 g)',
+    priceFrom: 199,
+    mrp: 229,
+    save: 30,
+    image: '/images/seed-mix.png',
+    images: ['/images/seed-mix.png']
+  },
+  {
+    id: 22,
+    title: '7-in-1 Trail Mix',
+    priceFrom: 249,
+    mrp: 299,
+    save: 50,
+    image: '/images/trail-mix.png',
+    images: ['/images/trail-mix.png']
+  }
+];
+
+const allProducts = [...productsOfMonth, ...newLaunches, ...healthySnacking];
+
+// --- Small utility ---
+const safeToFixed = (v) => {
+  const n = Number(v || 0);
+  return isNaN(n) ? '0.00' : n.toFixed(2);
+};
+
+// --- Auth Modal (login only) ---
+function AuthModal({ open, onClose, onLogin, usersDB }) {
+  const [form, setForm] = useState({ email: '', password: '' });
+  const [error, setError] = useState('');
+  if (!open) return null;
+  function submit() {
+    setError('');
+    if (!form.email || !form.password) return setError('Please enter email and password');
+    const user = (usersDB || []).find(u => u.email && u.email.toLowerCase() === form.email.toLowerCase());
+    if (!user) return setError('No account found for this email');
+    if (user.password !== form.password) return setError('Incorrect password');
+    onLogin(user);
+    setForm({ email: '', password: '' });
+    onClose();
+  }
+  return (
+    <div className="fixed inset-0 z-60 flex items-center justify-center">
+      <div className="absolute inset-0 bg-black opacity-40" onClick={onClose} />
+      <div className="bg-white rounded p-6 w-full max-w-md z-70">
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="text-lg font-semibold">Login</h3>
+          <button className="text-sm text-gray-500" onClick={onClose}>✕</button>
+        </div>
+        <label className="text-sm">Email</label>
+        <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full border px-3 py-2 rounded mt-1 mb-2" placeholder="you@example.com" />
+        <label className="text-sm">Password</label>
+        <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full border px-3 py-2 rounded mt-1 mb-2" />
+        {error && <div className="text-sm text-red-600 mb-2">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <button className="px-4 py-2 border rounded" onClick={onClose}>Cancel</button>
+          <button className="px-4 py-2 bg-emerald-700 text-black rounded" onClick={submit}>Login</button>
+        </div>
+        <div className="mt-3 text-xs text-gray-500">Demo account: demo@example.com / password123</div>
+      </div>
+    </div>
+  );
+}
+
+// --- Header ---
+function Header({ route, setRoute, cartCount, onSearch, user, setUser, usersDB }) {
+  const [query, setQuery] = useState('');
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+
+  const suggestions = useMemo(() => {
+    if (!query) return [];
+    const q = query.toLowerCase();
+    return [...new Set(allProducts.map(p => p.title).filter(t => t && t.toLowerCase().includes(q)))].slice(0, 6);
+  }, [query]);
+
+  return (
+    <>
+      <header className="bg-white shadow-sm relative z-40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            <div className="flex items-center gap-2 cursor-pointer" onClick={() => setRoute('home')}>
+              <img src="/images/on2.png" alt="ONE-WORD ORGANIC Logo" className="h-full max-h-16 object-contain" />
+            </div>
+
+            <div className="hidden sm:block relative">
+              <form onSubmit={(e) => { e.preventDefault(); setRoute('explore'); }}>
+                <input
+                  value={query}
+                  onChange={(e) => { setQuery(e.target.value); onSearch(e.target.value); setShowSuggestions(true); }}
+                  onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                  placeholder="Search products..."
+                  className="w-72 py-2 pl-3 pr-10 border rounded-full"
+                />
+              </form>
+
+              {showSuggestions && suggestions.length > 0 && (
+                <ul className="absolute mt-2 w-72 bg-white border rounded shadow z-50">
+                  {suggestions.map((s, i) => (
+                    <li key={i} onMouseDown={() => { setQuery(s); onSearch(s); setRoute('explore'); }} className="px-3 py-2 hover:bg-emerald-50 cursor-pointer text-sm">{s}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <nav className="flex items-center gap-4">
+              <button onClick={() => setRoute('home')} className={`text-sm font-bold px-3 py-2 rounded ${route === 'home' ? 'text-[#CC7722]' : 'text-gray-700'}`}>Home</button>
+              <button onClick={() => setRoute('explore')} className={`text-sm font-bold px-3 py-2 rounded ${route === 'explore' ? 'text-[#CC7722]' : 'text-gray-700'}`}>Explore</button>
+
+              {!user ? (
+                <button onClick={() => setAuthOpen(true)} className="text-sm font-bold text-gray-700">Login</button>
+              ) : (
+                <div className="relative">
+                  <button onClick={() => setShowAccount(s => !s)} className="text-sm font-bold flex items-center gap-1">{user.name} ▾</button>
+                  {showAccount && (
+                    <ul className="absolute right-0 mt-2 bg-white border rounded shadow z-50">
+                      <li onClick={() => { setRoute('orders'); setShowAccount(false); }} className="px-3 py-2 text-sm cursor-pointer hover:bg-gray-50">My Orders</li>
+                      <li onClick={() => { setUser(null); setShowAccount(false); }} className="px-3 py-2 text-sm cursor-pointer hover:bg-gray-50">Logout</li>
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <button onClick={() => setRoute('cart')} className={`text-sm font-bold px-3 py-2 rounded ${route === 'cart' ? 'text-[#CC7722]' : 'text-gray-700'}`}>🛒 Cart ({cartCount})</button>
+            </nav>
+          </div>
+        </div>
+      </header>
+
+      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} onLogin={setUser} usersDB={usersDB} />
+    </>
+  );
+}
+
+// --- Hero (sliding carousel) ---
+function Hero({ onOpen }) {
+  const slides = (productsOfMonth || []).map(p => ({ src: (p.images && p.images[0]) || p.image, product: p }));
+  const [idx, setIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused || slides.length === 0) return;
+    const t = setInterval(() => setIdx(i => (i + 1) % slides.length), 3500);
+    return () => clearInterval(t);
+  }, [slides.length, paused]);
+
+  if (slides.length === 0) return null;
+
+  return (
+    <section className="w-full py-6 bg-amber-50">
+      <div className="max-w-7xl mx-auto px-4">
+        <div className="relative rounded-lg overflow-hidden bg-white">
+          <div className="w-full h-80 md:h-96 bg-gray-100 overflow-hidden" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+            <div className="flex h-full transition-transform duration-700" style={{ width: `${slides.length * 100}%`, transform: `translateX(-${idx * (100 / slides.length)}%)` }}>
+              {slides.map((s, i) => (
+                <div key={i} className="w-full flex-shrink-0 flex items-center justify-center cursor-pointer" style={{ width: `${100 / slides.length}%` }} onClick={() => onOpen && onOpen(s.product)}>
+                  <img src={s.src} alt={`slide-${i}`} className="w-full h-80 md:h-96 object-cover" />
+                </div>
+              ))}
+            </div>
+
+            <div className="absolute left-6 top-1/2 -translate-y-1/2 max-w-lg text-black pointer-events-none">
+              <div className="bg-transparent p-1 rounded pointer-events-auto">
+                <h3 className="text-xl font-bold">{slides[idx]?.product?.title}</h3>
+                <p className="mt-2 text-sm">From Rs. {slides[idx]?.product?.priceFrom}</p>
+              </div>
+            </div>
+
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-2">
+              {slides.map((_, i) => (
+                <button key={i} onClick={() => setIdx(i)} className={`w-2 h-2 rounded-full ${i === idx ? 'bg-white' : 'bg-white/60'}`} />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// --- Product card / grid ---
+function ProductCard({ p, onAdd, onOpen }) {
+  const priceLabel = p.priceFrom ? `From Rs. ${p.priceFrom}` : `Rs. ${p.price}`;
+  return (
+    <div className="border rounded shadow-sm p-4 bg-white flex flex-col hover:shadow-md" onClick={() => onOpen(p)}>
+      <div className="mt-3 flex-1 flex items-center justify-center">
+        <img src={p.image} alt={p.title} className="object-contain h-32" />
+      </div>
+      <h3 className="mt-3 text-sm font-semibold text-gray-800">{p.title}</h3>
+      <div className="mt-2 text-sm text-emerald-700 font-semibold">{priceLabel}</div>
+      <div className="mt-4 flex gap-2">
+        <button onClick={(e) => { e.stopPropagation(); onAdd(p); }} className="flex-1 bg-[#FFFF00] text-black py-2 rounded">Add to cart</button>
+        <button onClick={(e) => { e.stopPropagation(); onOpen(p); }} className="px-3 py-2 border rounded text-sm">Details</button>
+      </div>
+    </div>
+  );
+}
+
+function GridSection({ title, items, onAdd, onOpen }) {
+  return (
+    <section className="max-w-7xl mx-auto px-4 py-8">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold">{title}</h2>
+      </div>
+      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
+        {(items || []).map((p) => (
+          <ProductCard key={p.id} p={p} onAdd={onAdd} onOpen={onOpen} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Home({ onAdd, onOpen }) {
+  return (
+    <div>
+      <Hero onOpen={onOpen} />
+      <GridSection title="Products of the Month" items={productsOfMonth} onAdd={onAdd} onOpen={onOpen} />
+      <GridSection title="New Launches" items={newLaunches} onAdd={onAdd} onOpen={onOpen} />
+      <GridSection title="Healthy Snacking" items={healthySnacking} onAdd={onAdd} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function Explore({ items, onAdd, onOpen, searchTerm }) {
+  const filtered = useMemo(() => {
+    if (!searchTerm) return items || [];
+    const q = searchTerm.toLowerCase();
+    return (items || []).filter(i => (i.title || '').toLowerCase().includes(q));
+  }, [items, searchTerm]);
+
+  return (
+    <section className="max-w-7xl mx-auto px-4 py-8">
+      <h2 className="text-2xl font-bold">Explore</h2>
+      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
+        {filtered.map((p) => (
+          <ProductCard key={p.id} p={p} onAdd={onAdd} onOpen={onOpen} />
+        ))}
+      </div>
+      {filtered.length === 0 && <div className="mt-6 text-gray-500">No products found.</div>}
+    </section>
+  );
+}
+
+function ProductDetail({ product, onAdd, onBuyNow, onBack }) {
+  if (!product) return null;
+  const [selectedImage, setSelectedImage] = useState((product.images && product.images[0]) || product.image);
+  const [qty, setQty] = useState(1);
+  function inc() { setQty(q => q + 1); }
+  function dec() { setQty(q => Math.max(1, q - 1)); }
+  return (
+    <section className="max-w-7xl mx-auto px-4 py-8">
+      <div className="flex flex-col md:flex-row items-start gap-8">
+        <div className="w-full md:w-1/2">
+          <div className="flex gap-4">
+            <div className="w-16 flex flex-col gap-3">
+              {(product.images || [product.image]).map((img, idx) => (
+                <img key={idx} onClick={() => setSelectedImage(img)} src={img} alt={`thumb-${idx}`} className={`h-20 object-contain cursor-pointer border ${selectedImage === img ? 'ring-2 ring-emerald-600' : ''}`} />
+              ))}
+            </div>
+            <div className="flex-1">
+              <img src={selectedImage} alt="main" className="w-full h-96 object-contain border rounded bg-white" />
+            </div>
+          </div>
+        </div>
+
+        <div className="w-full md:w-1/2 bg-white p-6 border rounded">
+          <button onClick={onBack} className="text-sm text-emerald-700 mb-2">← Back to products</button>
+          <h1 className="text-2xl font-semibold">{product.title}</h1>
+          <div className="mt-2"><span className="text-xs bg-green-600 text-black px-2 py-1 rounded">Save Rs. {product.save}</span></div>
+
+          <div className="mt-4 border-t pt-4">
+            <div className="text-sm text-gray-600">Offer Price:</div>
+            <div className="text-2xl font-bold text-emerald-700">Rs. {safeToFixed(product.priceFrom ?? product.price ?? 0)}</div>
+
+            <div className="mt-4 flex items-center gap-4">
+              <div className="text-sm text-gray-600">Quantity:</div>
+              <div className="flex items-center border rounded">
+                <button onClick={dec} className="px-3">−</button>
+                <div className="px-4">{qty}</div>
+                <button onClick={inc} className="px-3">+</button>
+              </div>
+            </div>
+
+            <div className="mt-6 flex gap-4">
+              <button onClick={() => onAdd({ ...product, qty })} className="bg-[#FFFF00] text-black px-6 py-3 rounded">Add to cart</button>
+              <button onClick={() => onBuyNow({ ...product, qty })} className="px-6 py-3 border rounded bg-emerald-700 text-black">BUY IT NOW</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// --- Minimal Cart component ---
+function Cart({ cart = {}, onQtyChange, onRemove, onProceed }) {
+  const items = Object.values(cart || []);
+  const subtotal = items.reduce((s, it) => s + ((it.priceFrom ?? it.price ?? 0) * (it.qty || 1)), 0);
+  if (items.length === 0) return (
+    <section className="max-w-4xl mx-auto px-4 py-12">
+      <h2 className="text-2xl font-bold mb-4">Your Cart</h2>
+      <div className="bg-white p-6 rounded shadow text-gray-600">Your cart is empty.</div>
+    </section>
+  );
+  return (
+    <section className="max-w-4xl mx-auto px-4 py-12">
+      <h2 className="text-2xl font-bold mb-4">Your Cart</h2>
+      <div className="bg-white p-6 rounded shadow">
+        <div className="space-y-4">
+          {items.map(it => (
+            <div key={it.id} className="flex items-center gap-4">
+              <img src={it.image} alt={it.title} className="h-16 w-16 object-contain" />
+              <div>
+                <div className="font-medium">{it.title}</div>
+                <div className="text-sm text-gray-500">Rs. {(it.priceFrom ?? it.price ?? 0).toFixed(2)}</div>
+              </div>
+              <div className="ml-auto flex items-center gap-2">
+                <button onClick={() => onQtyChange(it.id, (it.qty || 1) - 1)} className="px-3 py-1 border rounded">−</button>
+                <div className="px-3">{it.qty}</div>
+                <button onClick={() => onQtyChange(it.id, (it.qty || 1) + 1)} className="px-3 py-1 border rounded">+</button>
+                <button onClick={() => onRemove(it.id)} className="px-3 py-1 border rounded">Remove</button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 border-t pt-4 flex justify-between items-center">
+          <div className="text-sm">Subtotal</div>
+          <div className="font-semibold">Rs. {safeToFixed(subtotal)}</div>
+        </div>
+
+        <div className="mt-4 flex justify-end">
+          <button onClick={() => onProceed(items)} className="px-6 py-2 bg-emerald-700 text-black rounded">Proceed to Checkout</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// --- Checkout with Razorpay wiring (guarded) ---
+function Checkout({ items = [], onPay, onCancel }) {
+  const subtotal = items.reduce((s, it) => s + (it.qty || 1) * (it.priceFrom ?? it.price ?? 0), 0);
+  const [method, setMethod] = useState('card');
+  const [processing, setProcessing] = useState(false);
+  const [form, setForm] = useState({ name: '', phone: '', address: '', cardNumber: '', upiId: '' });
+  const [error, setError] = useState('');
+
+  function validate() {
+    if (!form.name || !form.phone || !form.address) { setError('Please fill name, phone and address.'); return false; }
+    setError('');
+    return true;
+  }
+
+  function loadRazorpayScript() {
+    return new Promise((resolve, reject) => {
+      if (window.Razorpay) return resolve(true);
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => resolve(true);
+      script.onerror = () => reject(new Error('Razorpay script failed to load'));
+      document.body.appendChild(script);
+    });
+  }
+
+  async function handlePay() {
+    if (!validate()) return;
+    setProcessing(true);
+    try {
+      const amountPaise = Math.round(subtotal * 100);
+      const resp = await fetch('/api/create-order', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt: 'rcpt_' + Date.now() })
+      });
+      if (!resp.ok) throw new Error('Failed to create order on server');
+      const order = await resp.json();
+      await loadRazorpayScript();
+
+      const options = {
+        key: process.env.REACT_APP_RZP_KEY_ID || window.__RZP_KEY_ID || '',
+        amount: order.amount,
+        currency: order.currency,
+        name: 'ONE-WORD ORGANIC',
+        description: 'Order payment',
+        order_id: order.id,
+        prefill: { name: form.name, email: form.email || '', contact: form.phone },
+        theme: { color: '#CC7722' },
+        handler: async function (response) {
+          try {
+            const v = await fetch('/api/verify-payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(response) });
+            const verify = await v.json();
+            if (verify && verify.ok) {
+              onPay({ success: true, method: method, orderId: response.razorpay_order_id, amount: order.amount / 100 });
+            } else {
+              onPay({ success: false });
+              alert('Payment verification failed');
+            }
+          } catch (err) {
+            console.error('verify error', err);
+            onPay({ success: false });
+            alert('Payment verification failed');
+          }
+          setProcessing(false);
+        },
+        modal: { ondismiss: function () { setProcessing(false); } }
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.open();
+
+    } catch (err) {
+      console.error('Payment error:', err);
+      setProcessing(false);
+      // fallback to simulated payment
+      onPay({ success: true, method: method, orderId: 'SIM' + Math.floor(Math.random() * 1000000), amount: subtotal });
+    }
+  }
+
+  return (
+    <section className="max-w-3xl mx-auto px-4 py-8">
+      <h2 className="text-2xl font-bold">Checkout</h2>
+      <div className="mt-4 bg-white p-4 rounded shadow">
+        <div className="grid grid-cols-4 gap-4">
+          <div className="col-span-3">
+            <label className="block text-sm">Name</label>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full border px-3 py-2 rounded mt-1" />
+            <label className="block text-sm mt-3">Phone</label>
+            <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full border px-3 py-2 rounded mt-1" />
+            <label className="block text-sm mt-3">Address</label>
+            <textarea value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full border px-3 py-2 rounded mt-1" rows={3} />
+
+            <div className="mt-4">
+              <label className="block text-sm">Payment Method</label>
+              <div className="flex gap-3 mt-2">
+                <button onClick={() => setMethod('card')} className={`px-3 py-2 border rounded ${method === 'card' ? 'bg-emerald-50' : ''}`}>Card</button>
+                <button onClick={() => setMethod('upi')} className={`px-3 py-2 border rounded ${method === 'upi' ? 'bg-emerald-50' : ''}`}>UPI</button>
+                <button onClick={() => setMethod('cod')} className={`px-3 py-2 border rounded ${method === 'cod' ? 'bg-emerald-50' : ''}`}>Cash on Delivery</button>
+              </div>
+
+              {method === 'card' && (
+                <div className="mt-3">
+                  <label className="block text-sm">Card Number (simulation)</label>
+                  <input value={form.cardNumber} onChange={(e) => setForm({ ...form, cardNumber: e.target.value })} className="w-full border px-3 py-2 rounded mt-1" />
+                </div>
+              )}
+
+              {method === 'upi' && (
+                <div className="mt-3">
+                  <label className="block text-sm">UPI ID (example@upi)</label>
+                  <input value={form.upiId} onChange={(e) => setForm({ ...form, upiId: e.target.value })} className="w-full border px-3 py-2 rounded mt-1" />
+                </div>
+              )}
+
+            </div>
+
+            {error && <div className="mt-3 text-sm text-red-600">{error}</div>}
+
+            <div className="mt-6 flex gap-3">
+              <button onClick={handlePay} disabled={processing} className="bg-emerald-700 text-black px-6 py-2 rounded">{processing ? 'Processing…' : `Pay Rs. ${safeToFixed(subtotal)}`}</button>
+              <button onClick={onCancel} className="px-6 py-2 border rounded">Cancel</button>
+            </div>
+          </div>
+
+          <div className="col-span-1 border-l pl-4">
+            <h3 className="font-semibold">Order Summary</h3>
+            <div className="mt-3">
+              {items.map((it) => (
+                <div key={it.id} className="flex items-center gap-2 py-2">
+                  <img src={it.image} alt={it.title} className="h-12 w-12 object-contain" />
+                  <div className="text-sm">
+                    <div className="font-medium">{it.title}</div>
+                    <div className="text-xs text-gray-500">{it.qty} × Rs. {(it.priceFrom ?? it.price ?? 0).toFixed(2)}</div>
+                  </div>
+                </div>
+              ))}
+
+              <div className="mt-4 border-t pt-3">
+                <div className="flex justify-between"><div className="text-sm">Subtotal</div><div className="font-semibold">Rs. {safeToFixed(subtotal)}</div></div>
+                <div className="flex justify-between mt-2"><div className="text-sm">Shipping</div><div className="font-semibold">Free</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// --- Order components (Confirmation, Details, List) ---
+function OrderConfirmation({ order }) {
+  if (!order) return null;
+  const stages = ['Order Placed', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered'];
+  const [statusIdx, setStatusIdx] = useState(0);
+  const [timestamps, setTimestamps] = useState([]);
+
+  useEffect(() => {
+    setStatusIdx(0);
+    const now = new Date();
+    setTimestamps([now.toISOString()]);
+    const timers = [];
+    for (let step = 1; step < stages.length; step++) {
+      const t = setTimeout(() => {
+        setStatusIdx(step);
+        setTimestamps(prev => { const next = [...prev]; next[step] = new Date().toISOString(); return next; });
+      }, step * 3000);
+      timers.push(t);
+    }
+    return () => timers.forEach(clearTimeout);
+  }, [order]);
+
+  return (
+    <section className="max-w-3xl mx-auto px-4 py-8">
+      <div className="bg-white p-8 rounded shadow">
+        <h2 className="text-2xl font-bold">Thank you — your order is confirmed!</h2>
+        <p className="mt-3">Order ID: <span className="font-semibold">{order.orderId}</span></p>
+        <p className="mt-2">Amount paid: <span className="font-semibold">Rs. {safeToFixed(order.amount)}</span></p>
+        <p className="mt-1 text-sm text-gray-600">Payment method: <span className="font-medium">{order.method}</span></p>
+
+        <div className="mt-6">
+          <h3 className="font-semibold mb-3">Order Tracking</h3>
+          <div className="space-y-4">
+            {stages.map((s, idx) => {
+              const done = idx <= statusIdx;
+              return (
+                <div key={s} className="flex items-start gap-4">
+                  <div className="w-8 flex flex-col items-center">
+                    <div className={`h-4 w-4 rounded-full ${done ? 'bg-emerald-600' : 'bg-gray-300'}`} />
+                    {idx < stages.length - 1 && <div className={`h-full w-px ${done ? 'bg-emerald-200' : 'bg-gray-200'}`} />}
+                  </div>
+                  <div>
+                    <div className={`font-medium ${done ? 'text-gray-900' : 'text-gray-500'}`}>{s}</div>
+                    <div className="text-xs text-gray-400">{timestamps[idx] ? new Date(timestamps[idx]).toLocaleString() : (done ? 'Just now' : 'Pending')}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-6 flex justify-center">
+          <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="px-6 py-2 border rounded">Back to top</button>
+        </div>
+
+        <p className="mt-4 text-sm text-gray-600">A confirmation message will be sent to you shortly with order tracking details.</p>
+      </div>
+    </section>
+  );
+}
+
+function OrderDetails({ order, onBack }) {
+  if (!order) return null;
+  return (
+    <section className="max-w-4xl mx-auto px-4 py-12">
+      <h2 className="text-2xl font-bold mb-4">Order Details — {order.orderId}</h2>
+      <div className="bg-white p-6 rounded shadow">
+        <div className="mb-4 text-sm text-gray-600">Placed on: {new Date(order.date).toLocaleString()}</div>
+        <div className="mb-4">
+          <h3 className="font-semibold">Items</h3>
+          <div className="mt-2 space-y-3">
+            {(order.items || []).map((it, idx) => (
+              <div key={idx} className="flex items-center gap-3">
+                <img src={it.image} alt={it.title} className="h-12 w-12 object-contain" />
+                <div>
+                  <div className="font-medium">{it.title}</div>
+                  <div className="text-sm text-gray-500">Qty: {it.qty} × Rs. {(it.priceFrom ?? it.price ?? 0).toFixed(2)}</div>
+                </div>
+                <div className="ml-auto font-semibold">Rs. {((it.priceFrom ?? it.price ?? 0) * it.qty).toFixed(2)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-4 border-t pt-4">
+          <div className="flex justify-between"><div className="text-sm">Total</div><div className="font-semibold">Rs. {safeToFixed(order.amount)}</div></div>
+          <div className="text-sm text-gray-600 mt-2">Payment method: {order.method}</div>
+        </div>
+
+        <div className="mt-6">
+          <button onClick={onBack} className="px-4 py-2 border rounded">Back</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function OrdersPage({ orders, onView }) {
+  if (!orders || orders.length === 0)
+    return (
+      <section className="max-w-4xl mx-auto px-4 py-12">
+        <h2 className="text-2xl font-bold mb-4">My Orders</h2>
+        <div className="bg-white p-6 rounded shadow text-gray-600">No previous orders found.</div>
+      </section>
+    );
+
+  return (
+    <section className="max-w-4xl mx-auto px-4 py-12">
+      <h2 className="text-2xl font-bold mb-4">My Orders</h2>
+      <div className="space-y-6">
+        {orders.map((o, i) => (
+          <div key={i} className="bg-white p-6 rounded shadow">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="font-semibold">Order ID: {o.orderId}</div>
+                <div className="text-sm text-gray-600">Amount: Rs. {safeToFixed(o.amount)}</div>
+                <div className="text-sm text-gray-600">Payment: {o.method}</div>
+                <div className="text-sm text-gray-600">Placed: {new Date(o.date).toLocaleString()}</div>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => onView(o)} className="px-3 py-2 border rounded">View</button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// --- Simple policy pages ---
+function PrivacyPolicy() {
+  return (
+    <section className="max-w-4xl mx-auto px-4 py-12">
+      <h2 className="text-2xl font-bold mb-4">Privacy Policy</h2>
+      <div className="bg-white p-6 rounded shadow text-gray-700">This is a placeholder privacy policy. Replace with your legal text.</div>
+    </section>
+  );
+}
+function ReturnPolicy() {
+  return (
+    <section className="max-w-4xl mx-auto px-4 py-12">
+      <h2 className="text-2xl font-bold mb-4">Return & Refund Policy</h2>
+      <div className="bg-white p-6 rounded shadow text-gray-700">This is a placeholder return & refund policy. Replace with your legal text.</div>
+    </section>
+  );
+}
+function TermsOfService() {
+  return (
+    <section className="max-w-4xl mx-auto px-4 py-12">
+      <h2 className="text-2xl font-bold mb-4">Terms of Service</h2>
+      <div className="bg-white p-6 rounded shadow text-gray-700">This is a placeholder Terms of Service. Replace with your legal text.</div>
+    </section>
+  );
+}
+
+// --- Footer ---
+function Footer({ setRoute }) {
+  return (
+    <footer className="bg-[#CC7722] text-white mt-8">
+      <div className="max-w-7xl mx-auto px-6 py-12">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div>
+            <h4 className="text-sm tracking-widest mb-4">MAIN MENU</h4>
+            <ul className="space-y-3 text-sm text-white/90">
+              <li onClick={() => setRoute('explore')} className="hover:underline cursor-pointer">Shop</li>
+              <li className="hover:underline cursor-pointer">Our Story</li>
+              <li className="hover:underline cursor-pointer">Contact Us</li>
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="text-sm tracking-widest mb-4">SIGN UP AND SAVE</h4>
+            <p className="text-sm text-white/90">Subscribe to get special offers, free giveaways, and once-in-a-lifetime deals.</p>
+          </div>
+
+          <div>
+            <h4 className="text-sm tracking-widest mb-4">QUICK LINKS</h4>
+            <ul className="space-y-3 text-sm text-white/90">
+              <li onClick={() => setRoute('explore')} className="hover:underline cursor-pointer">The Snack Shop</li>
+              <li onClick={() => setRoute('privacy')} className="hover:underline cursor-pointer">Privacy Policy</li>
+              <li onClick={() => setRoute('return')} className="hover:underline cursor-pointer">Return & Refund Policy</li>
+              <li onClick={() => setRoute('terms')} className="hover:underline cursor-pointer">Terms of Service</li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="mt-10 text-center text-sm text-white/80">
+          <p>ONE-WORD ORGANIC is a registered Trademark owned by ONE-WORD ORGANIC Pvt ltd.</p>
+          <p className="mt-2">All rights reserved.</p>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+// --- App ---
+export default function App() {
+  const [route, setRoute] = useState('home');
+  const [cart, setCart] = useState({});
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [checkoutItems, setCheckoutItems] = useState([]);
+  const [order, setOrder] = useState(null);
+
+  const [usersDB, setUsersDB] = useState(() => [{ name: 'Demo User', email: 'demo@example.com', password: 'password123' }]);
+  const [user, setUser] = useState(null);
+
+  const [ordersList, setOrdersList] = useState(() => { try { return JSON.parse(localStorage.getItem('ordersList') || '[]'); } catch (e) { return []; } });
+  const [selectedOrderDetail, setSelectedOrderDetail] = useState(null);
+
+  useEffect(() => { try { localStorage.setItem('ordersList', JSON.stringify(ordersList)); } catch (e) {} }, [ordersList]);
+
+  const cartCount = useMemo(() => Object.values(cart).reduce((s, it) => s + (it.qty || 0), 0), [cart]);
+
+  function handleAdd(product) {
+    setCart(prev => {
+      const exists = prev[product.id];
+      const qty = exists ? exists.qty + (product.qty || 1) : (product.qty || 1);
+      return { ...prev, [product.id]: { ...product, qty } };
+    });
+  }
+  function handleQtyChange(id, qty) {
+    setCart(prev => {
+      if (!prev[id]) return prev;
+      if (qty <= 0) { const copy = { ...prev }; delete copy[id]; return copy; }
+      return { ...prev, [id]: { ...prev[id], qty } };
+    });
+  }
+  function handleRemove(id) { setCart(prev => { const copy = { ...prev }; delete copy[id]; return copy; }); }
+
+  function openProduct(p) { setSelectedProduct(p); setRoute('product'); }
+  function backToList() { setSelectedProduct(null); setRoute('explore'); }
+  function handleBuyNow(item) { setCheckoutItems([{ ...item, qty: item.qty || 1 }]); setRoute('checkout'); }
+  function handleProceedToCheckout(items) { setCheckoutItems(items.map(i => ({ ...i }))); setRoute('checkout'); }
+
+  function handlePaymentResult(result) {
+    if (result.success) {
+      const newOrder = { orderId: result.orderId, amount: result.amount, method: result.method, date: new Date().toISOString(), items: checkoutItems };
+      setOrder(newOrder);
+      setOrdersList(prev => [newOrder, ...prev]);
+      setCart({}); setCheckoutItems([]); setRoute('order');
+    } else { alert('Payment failed (simulation)'); }
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-100 text-gray-900">
+      <div className="w-full bg-[#FFD200] text-black text-center py-2 text-sm tracking-wider font-semibold border-b border-gray-300">FREE SHIPPING <span className="font-normal text-gray-800">On orders above Rs 399</span></div>
+      <Header route={route} setRoute={setRoute} cartCount={cartCount} onSearch={setSearchTerm} user={user} setUser={setUser} usersDB={usersDB} />
+
+      <main>
+        {route === 'home' && <Home onAdd={handleAdd} onOpen={openProduct} />}
+        {route === 'explore' && <Explore items={allProducts} onAdd={handleAdd} onOpen={openProduct} searchTerm={searchTerm} />}
+        {route === 'cart' && <Cart cart={cart} onQtyChange={handleQtyChange} onRemove={handleRemove} onProceed={handleProceedToCheckout} />}
+        {route === 'product' && selectedProduct && <ProductDetail product={selectedProduct} onAdd={(p) => { handleAdd(p); setRoute('cart'); }} onBuyNow={handleBuyNow} onBack={backToList} />}
+        {route === 'checkout' && <Checkout items={checkoutItems} onPay={handlePaymentResult} onCancel={() => setRoute('cart')} />}
+        {route === 'order' && order && <OrderConfirmation order={order} />}
+        {route === 'privacy' && <PrivacyPolicy />}
+        {route === 'return' && <ReturnPolicy />}
+        {route === 'terms' && <TermsOfService />}
+        {route === 'orders' && <OrdersPage orders={ordersList} onView={(o) => { setSelectedOrderDetail(o); setRoute('orderDetails'); }} />}
+        {route === 'orderDetails' && selectedOrderDetail && <OrderDetails order={selectedOrderDetail} onBack={() => setRoute('orders')} />}
+      </main>
+
+      <Footer setRoute={setRoute} />
+    </div>
+  );
+}
